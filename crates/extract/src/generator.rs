@@ -91,19 +91,23 @@ fn generate_result<'a, P: AsRef<Path>>(
                 }
             }
 
-            let value = if m.minify_key {
-                m.key.to_owned()
-            } else {
-                m.key.split('.').last().unwrap_or_default().to_string()
-            };
-
             trs.entry(key.clone())
                 .or_default()
-                .insert(locale.to_string(), value.to_string());
+                .insert(locale.to_string(), default_text(key, m).to_string());
         }
     }
 
     trs
+}
+
+/// The last part of a key like `messages.hello`, or the whole text if it's a sentence.
+fn default_text<'a>(key: &str, message: &'a Message) -> &'a str {
+    let text = message.key.as_str();
+    let is_path = text == key && !text.ends_with('.') && !text.contains(char::is_whitespace);
+    if message.minify_key || !is_path {
+        return text;
+    }
+    text.rsplit('.').next().unwrap_or_default()
 }
 
 fn write_file<P: AsRef<Path>>(output: &P, filename: &str, data: &str) -> Result<()> {
@@ -132,6 +136,28 @@ mod tests {
         let left: serde_json::Value = serde_json::from_str(left).unwrap();
         let right: serde_json::Value = serde_json::from_str(right).unwrap();
         assert_eq!(left, right);
+    }
+
+    #[test]
+    fn test_default_text() {
+        let text = |key: &str, message: &str| {
+            let message = Message {
+                key: message.to_string(),
+                index: 0,
+                minify_key: false,
+                locations: vec![],
+            };
+            default_text(key, &message).to_string()
+        };
+
+        assert_eq!(text("hello", "hello"), "hello");
+        assert_eq!(text("messages.hello", "messages.hello"), "hello");
+        assert_eq!(text("Done.", "Done."), "Done.");
+        assert_eq!(
+            text("Saved. Restart now", "Saved. Restart now"),
+            "Saved. Restart now"
+        );
+        assert_eq!(text("messages.hello", "v1.2"), "v1.2");
     }
 
     #[test]
